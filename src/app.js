@@ -9,10 +9,13 @@ import { errorHandler } from './middleware/errorHandler.js'
 import { buildCorsConfig } from './config/corsOptions.js'
 import { apiLimiter } from './middleware/rateLimits.js'
 import { connectDB } from './config/db.js'
+import { vercelRecoverRequestUrl } from './middleware/vercelRecoverUrl.js'
 
 export function createApp() {
   const app = express()
   const isProd = process.env.NODE_ENV === 'production'
+
+  app.use(vercelRecoverRequestUrl)
 
   if (process.env.TRUST_PROXY === '1') {
     app.set('trust proxy', 1)
@@ -53,15 +56,25 @@ export function createApp() {
 let appInstance
 let bootstrapPromise
 
-async function ensureServerlessReady() {
+function sanitizeClientMessage(msg) {
+  return String(msg)
+    .replace(/mongodb(\+srv)?:\/\/[^\s'"]+/gi, 'mongodb://***')
+    .slice(0, 500)
+}
+
+function ensureServerlessReady() {
   if (!bootstrapPromise) {
     bootstrapPromise = (async () => {
       configureCloudinary()
       await connectDB()
       appInstance = createApp()
-    })()
+    })().catch((e) => {
+      bootstrapPromise = null
+      appInstance = null
+      throw e
+    })
   }
-  await bootstrapPromise
+  return bootstrapPromise
 }
 
 /**
@@ -74,11 +87,19 @@ export default async function vercelHandler(req, res) {
     return appInstance(req, res)
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error('[vercel]', err)
+    console.error('[vercel] bootstrap', err)
     if (!res.headersSent) {
+      const detail = sanitizeClientMessage(err instanceof Error ? err.message : String(err))
       res.statusCode = 500
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-      res.end('Error de configuración del servidor (revisa env en Vercel).')
+      res.end(
+        `No se pudo arrancar el API.\n\nDetalle: ${detail || 'error desconocido'}\n\n` +
+          'Revisa en Vercel → Settings → Environment Variables (Production y Preview):\n' +
+          '• MONGO_URI o MONGODB_URI (cadena completa de Atlas, con usuario y contraseña)\n' +
+          '• CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET\n\n' +
+          'Si el detalle habla de timeout o conexión: en MongoDB Atlas → Network Access, ' +
+          'añade 0.0.0.0/0 (todas las IPs) para que Vercel pueda conectar.',
+      )
     }
   }
 }

@@ -11,7 +11,7 @@ export function configureCloudinary() {
 
   if (!cloud_name || !api_key || !api_secret) {
     throw new Error(
-      'Faltan credenciales de Cloudinary. Define CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET en server/.env (ver server/.env.example).',
+      'Faltan credenciales de Cloudinary: CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET (en server/.env local o en Vercel → Environment Variables).',
     )
   }
 
